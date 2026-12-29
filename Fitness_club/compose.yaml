@@ -1,0 +1,36 @@
+name: fitness_course
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: fitness
+      POSTGRES_PASSWORD: fitness_local
+    command: ["postgres", "-c", "timezone=Asia/Yekaterinburg"]
+    ports:
+      - "127.0.0.1:${FITNESS_PORT:-5434}:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./DDL:/docker-entrypoint-initdb.d/DDL:ro
+    healthcheck:
+      test: ["CMD-SHELL", "psql -U postgres -d fitness -h 127.0.0.1 -c 'SELECT 1 FROM club.schedule LIMIT 0'"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  billing:
+    image: postgres:15-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: fitness_local
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          psql -h db -U postgres -d fitness -c 'CALL club.auto_renew_membership()'
+          sleep 3600
+        done
+    restart: unless-stopped
+volumes:
+  data:
